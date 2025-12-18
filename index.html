@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>長者樂活運動大富翁</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap');
+        
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f0fdf4; /* 淺綠色背景，護眼 */
+        }
+
+        .game-board {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            grid-template-rows: repeat(5, 1fr);
+            gap: 8px;
+            width: 100%;
+            max-width: 1000px;
+            aspect-ratio: 6/5;
+            margin: 0 auto;
+        }
+
+        .tile {
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 4px;
+            font-weight: bold;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            transition: all 0.3s ease;
+            position: relative;
+        }
+
+        /* Map tiles to grid perimeter positions to create a loop */
+        /* Top Row: 0-5 */
+        .pos-0 { grid-column: 1; grid-row: 1; }
+        .pos-1 { grid-column: 2; grid-row: 1; }
+        .pos-2 { grid-column: 3; grid-row: 1; }
+        .pos-3 { grid-column: 4; grid-row: 1; }
+        .pos-4 { grid-column: 5; grid-row: 1; }
+        .pos-5 { grid-column: 6; grid-row: 1; }
+        
+        /* Right Column: 6-8 */
+        .pos-6 { grid-column: 6; grid-row: 2; }
+        .pos-7 { grid-column: 6; grid-row: 3; }
+        .pos-8 { grid-column: 6; grid-row: 4; }
+
+        /* Bottom Row: 9-14 (Reversed visual order) */
+        .pos-9 { grid-column: 6; grid-row: 5; }
+        .pos-10 { grid-column: 5; grid-row: 5; }
+        .pos-11 { grid-column: 4; grid-row: 5; }
+        .pos-12 { grid-column: 3; grid-row: 5; }
+        .pos-13 { grid-column: 2; grid-row: 5; }
+        .pos-14 { grid-column: 1; grid-row: 5; }
+
+        /* Left Column: 15-17 (Reversed visual order) */
+        .pos-15 { grid-column: 1; grid-row: 4; }
+        .pos-16 { grid-column: 1; grid-row: 3; }
+        .pos-17 { grid-column: 1; grid-row: 2; }
+
+        /* Center Area */
+        .center-area {
+            grid-column: 2 / span 4;
+            grid-row: 2 / span 3;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background-color: rgba(255, 255, 255, 0.8);
+            border-radius: 20px;
+            padding: 20px;
+            border: 4px dashed #cbd5e1;
+        }
+
+        .player-token {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            border: 3px solid white;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+            position: absolute;
+            transition: all 0.5s ease-in-out;
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            color: white;
+            font-weight: bold;
+        }
+
+        /* Animation for Dice */
+        @keyframes roll {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .rolling {
+            animation: roll 0.5s linear infinite;
+        }
+
+        /* Modal Backdrop */
+        .modal-backdrop {
+            background-color: rgba(0, 0, 0, 0.7);
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- Data Definitions ---
+
+        const BOARD_SIZE = 18;
+
+        const TILES = [
+            { type: 'start', label: '起點', color: 'bg-yellow-400' },
+            { type: 'exercise', label: '上肢運動', color: 'bg-red-200', task: '雙手向上舉高 10 次' },
+            { type: 'fun', label: '腦力激盪', color: 'bg-blue-200', task: '請說出 3 種紅色的水果' },
+            { type: 'exercise', label: '下肢運動', color: 'bg-green-200', task: '原地踏步 20 下' },
+            { type: 'chance', label: '機會', color: 'bg-purple-300', task: '全隊互相擊掌或握手' },
+            { type: 'exercise', label: '伸展運動', color: 'bg-orange-200', task: '頭部向左向右轉動各 5 次' },
+            { type: 'fun', label: '猜拳大賽', color: 'bg-blue-200', task: '跟老師猜拳，贏的人舉手！' },
+            { type: 'exercise', label: '核心運動', color: 'bg-red-200', task: '坐在椅子上，雙腳離地 5 秒鐘' },
+            { type: 'chance', label: '休息站', color: 'bg-gray-300', task: '深呼吸三次，休息一下' },
+            { type: 'exercise', label: '拍手運動', color: 'bg-green-200', task: '隨著節奏拍手 20 下' },
+            { type: 'fun', label: '唱歌時間', color: 'bg-pink-200', task: '大家一起唱一句耳熟能詳的老歌' },
+            { type: 'exercise', label: '肩膀放鬆', color: 'bg-orange-200', task: '肩膀向前轉圈 10 次' },
+            { type: 'chance', label: '命運', color: 'bg-purple-300', task: '讚美右邊的人一句話' },
+            { type: 'exercise', label: '手部握力', color: 'bg-red-200', task: '雙手用力握拳再張開，做 10 次' },
+            { type: 'fun', label: '記憶考驗', color: 'bg-blue-200', task: '今天是星期幾？日期是多少？' },
+            { type: 'exercise', label: '擴胸運動', color: 'bg-green-200', task: '雙手張開做擴胸運動 10 次' },
+            { type: 'chance', label: '加分題', color: 'bg-yellow-300', task: '全組一起大笑三聲！哈哈哈！' },
+            { type: 'exercise', label: '全身伸展', color: 'bg-orange-200', task: '雙手像樹一樣盡量向上延伸' },
+        ];
+
+        // --- Components ---
+
+        const Icon = ({ name, size = 24, className }) => {
+            const icons = {
+                dice: "🎲",
+                trophy: "🏆",
+                users: "👥",
+                star: "⭐",
+                check: "✅",
+                activity: "💪",
+                brain: "🧠",
+                gift: "🎁",
+                sparkles: "✨",
+            };
+            return <span className={`text-2xl ${className}`}>{icons[name] || "•"}</span>;
+        };
+
+        const App = () => {
+            // Game State
+            const [gameState, setGameState] = useState('setup'); // setup, playing, finished
+            const [teams, setTeams] = useState([
+                { id: 0, name: '紅隊', color: 'bg-red-500', pos: 0, score: 0 },
+                { id: 1, name: '藍隊', color: 'bg-blue-500', pos: 0, score: 0 },
+            ]);
+            const [currentTurn, setCurrentTurn] = useState(0);
+            const [diceValue, setDiceValue] = useState(1);
+            const [isRolling, setIsRolling] = useState(false);
+            const [activeTask, setActiveTask] = useState(null); 
+            const [showWinner, setShowWinner] = useState(false);
+
+            // --- Logic ---
+
+            const addTeam = () => {
+                if (teams.length < 4) {
+                    const colors = ['bg-red-500', 'bg-blue-500', 'bg-yellow-500', 'bg-green-500'];
+                    const names = ['紅隊', '藍隊', '黃隊', '綠隊'];
+                    const newId = teams.length;
+                    setTeams([...teams, { id: newId, name: names[newId], color: colors[newId], pos: 0, score: 0 }]);
+                }
+            };
+
+            const removeTeam = () => {
+                if (teams.length > 2) {
+                    setTeams(teams.slice(0, -1));
+                }
+            };
+
+            const startGame = () => {
+                setGameState('playing');
+            };
+
+            const rollDice = () => {
+                if (isRolling) return;
+                setIsRolling(true);
+                
+                // Animation effect
+                let rollCount = 0;
+                const interval = setInterval(() => {
+                    setDiceValue(Math.floor(Math.random() * 6) + 1);
+                    rollCount++;
+                    if (rollCount > 10) {
+                        clearInterval(interval);
+                        const finalValue = Math.floor(Math.random() * 4) + 1; // Limit movement to 1-4 for smaller board fun
+                        setDiceValue(finalValue);
+                        setIsRolling(false);
+                        movePlayer(finalValue);
+                    }
+                }, 100);
+            };
+
+            const movePlayer = (steps) => {
+                setTimeout(() => {
+                    setTeams(prevTeams => {
+                        const newTeams = [...prevTeams];
+                        const player = newTeams[currentTurn];
+                        let newPos = (player.pos + steps) % BOARD_SIZE;
+                        player.pos = newPos;
+                        
+                        // Trigger Task
+                        setTimeout(() => {
+                            const tile = TILES[newPos];
+                            setActiveTask({
+                                ...tile,
+                                teamName: player.name,
+                                teamColor: player.color
+                            });
+                        }, 600);
+
+                        return newTeams;
+                    });
+                }, 500);
+            };
+
+            const completeTask = (points) => {
+                setTeams(prevTeams => {
+                    const newTeams = [...prevTeams];
+                    newTeams[currentTurn].score += points;
+                    return newTeams;
+                });
+                setActiveTask(null);
+                // Next turn
+                setCurrentTurn((currentTurn + 1) % teams.length);
+            };
+
+            const endGame = () => {
+                setGameState('finished');
+                setShowWinner(true);
+            };
+
+            const resetGame = () => {
+                setGameState('setup');
+                setTeams([
+                    { id: 0, name: '紅隊', color: 'bg-red-500', pos: 0, score: 0 },
+                    { id: 1, name: '藍隊', color: 'bg-blue-500', pos: 0, score: 0 },
+                ]);
+                setCurrentTurn(0);
+                setShowWinner(false);
+            };
+
+            // --- Renders ---
+
+            if (gameState === 'setup') {
+                return (
+                    <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-gradient-to-b from-green-100 to-green-200">
+                        <div className="bg-white p-8 rounded-3xl shadow-xl max-w-lg w-full text-center border-4 border-green-400">
+                            <h1 className="text-4xl font-black text-green-700 mb-2">👵 長者運動大富翁 👴</h1>
+                            <p className="text-xl text-gray-600 mb-8">動動手、動動腳，健康快樂沒煩惱！</p>
+                            
+                            <div className="mb-8">
+                                <h3 className="text-2xl font-bold mb-4">選擇隊伍數量</h3>
+                                <div className="flex items-center justify-center gap-6">
+                                    <button onClick={removeTeam} disabled={teams.length <= 2} className="w-12 h-12 rounded-full bg-gray-200 text-3xl font-bold disabled:opacity-50">-</button>
+                                    <span className="text-5xl font-bold text-blue-600 w-16">{teams.length}</span>
+                                    <button onClick={addTeam} disabled={teams.length >= 4} className="w-12 h-12 rounded-full bg-gray-200 text-3xl font-bold disabled:opacity-50">+</button>
+                                </div>
+                                <div className="mt-4 grid grid-cols-2 gap-2">
+                                    {teams.map(t => (
+                                        <div key={t.id} className={`${t.color} text-white py-2 rounded-lg font-bold text-lg`}>
+                                            {t.name}
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <button 
+                                onClick={startGame}
+                                className="w-full bg-green-600 hover:bg-green-700 text-white text-3xl font-bold py-4 rounded-xl shadow-lg transform transition hover:scale-105"
+                            >
+                                開始闖關！
+                            </button>
+                        </div>
+                    </div>
+                );
+            }
+
+            if (gameState === 'finished') {
+                // Sort teams by score
+                const sortedTeams = [...teams].sort((a, b) => b.score - a.score);
+                const winner = sortedTeams[0];
+
+                return (
+                    <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-yellow-100">
+                        <div className="text-center animate-bounce mb-8">
+                            <Icon name="trophy" className="text-8xl text-yellow-500 block mx-auto mb-4" />
+                            <h1 className="text-5xl font-black text-yellow-700">遊戲結束！</h1>
+                        </div>
+                        
+                        <div className="bg-white p-8 rounded-3xl shadow-xl w-full max-w-2xl border-4 border-yellow-400">
+                            <h2 className="text-3xl font-bold text-center mb-6 text-gray-800">🏆 成績排行榜 🏆</h2>
+                            <div className="space-y-4">
+                                {sortedTeams.map((team, index) => (
+                                    <div key={team.id} className={`flex items-center justify-between p-6 rounded-2xl ${index === 0 ? 'bg-yellow-100 border-2 border-yellow-400 transform scale-105' : 'bg-gray-50'}`}>
+                                        <div className="flex items-center gap-4">
+                                            <span className={`text-4xl font-black ${index === 0 ? 'text-yellow-600' : 'text-gray-400'}`}>#{index + 1}</span>
+                                            <span className={`px-4 py-2 rounded-lg text-white font-bold text-xl ${team.color}`}>{team.name}</span>
+                                        </div>
+                                        <div className="text-4xl font-bold text-gray-700">{team.score} 分</div>
+                                    </div>
+                                ))}
+                            </div>
+                            
+                            <button 
+                                onClick={resetGame}
+                                className="mt-8 w-full bg-blue-600 hover:bg-blue-700 text-white text-2xl font-bold py-4 rounded-xl shadow-lg"
+                            >
+                                再玩一次
+                            </button>
+                        </div>
+                    </div>
+                );
+            }
+
+            const currentTeam = teams[currentTurn];
+
+            return (
+                <div className="min-h-screen flex flex-col p-2 md:p-4 max-w-6xl mx-auto">
+                    {/* Header */}
+                    <div className="flex justify-between items-center mb-4 bg-white p-4 rounded-2xl shadow-md">
+                        <h1 className="text-2xl md:text-3xl font-black text-green-700 flex items-center gap-2">
+                             運動大富翁
+                        </h1>
+                        <button onClick={endGame} className="bg-gray-200 hover:bg-red-100 text-red-600 px-4 py-2 rounded-lg font-bold">
+                            結束遊戲
+                        </button>
+                    </div>
+
+                    {/* Main Board Layout */}
+                    <div className="game-board">
+                        {/* Render Tiles */}
+                        {TILES.map((tile, index) => {
+                            // Find players on this tile
+                            const playersHere = teams.filter(t => t.pos === index);
+                            
+                            return (
+                                <div key={index} className={`tile ${tile.color} pos-${index} border-2 border-white`}>
+                                    <div className="text-sm md:text-lg mb-1">{index === 0 ? '🚩' : (
+                                        tile.type === 'exercise' ? '💪' : 
+                                        tile.type === 'fun' ? '🧠' : 
+                                        tile.type === 'chance' ? '🎁' : '⚡'
+                                    )}</div>
+                                    <div className="text-xs md:text-base leading-tight">{tile.label}</div>
+                                    
+                                    {/* Player Tokens Rendering */}
+                                    <div className="absolute bottom-1 flex gap-1 justify-center w-full">
+                                        {playersHere.map(p => (
+                                            <div key={p.id} className={`w-3 h-3 md:w-4 md:h-4 rounded-full ${p.color} border border-white shadow-sm`}></div>
+                                        ))}
+                                    </div>
+                                </div>
+                            );
+                        })}
+
+                        {/* Center Control Area */}
+                        <div className="center-area text-center">
+                            <div className="mb-2 text-xl font-bold text-gray-500">現在輪到：</div>
+                            <div className={`text-4xl md:text-5xl font-black mb-6 ${currentTeam.color} text-white px-8 py-3 rounded-2xl shadow-lg`}>
+                                {currentTeam.name}
+                            </div>
+
+                            <button 
+                                onClick={rollDice} 
+                                disabled={isRolling || activeTask}
+                                className={`
+                                    w-32 h-32 md:w-40 md:h-40 rounded-full text-white text-2xl font-bold shadow-xl border-8 border-white
+                                    flex flex-col items-center justify-center transition-transform active:scale-95
+                                    ${isRolling ? 'bg-gray-400' : 'bg-orange-500 hover:bg-orange-600'}
+                                `}
+                            >
+                                {isRolling ? (
+                                    <Icon name="dice" className="text-6xl rolling" />
+                                ) : (
+                                    <>
+                                        <Icon name="dice" className="text-6xl mb-1" />
+                                        <span>擲骰子</span>
+                                    </>
+                                )}
+                            </button>
+                            
+                            <div className="mt-4 text-6xl font-black text-gray-700 h-16">
+                                {diceValue}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Scoreboard at Bottom */}
+                    <div className="grid grid-cols-4 gap-2 md:gap-4 mt-4">
+                        {teams.map(t => (
+                            <div key={t.id} className={`bg-white p-2 md:p-3 rounded-xl shadow border-b-4 ${t.id === currentTurn ? 'border-orange-500 ring-2 ring-orange-300' : 'border-gray-200'}`}>
+                                <div className={`text-xs md:text-sm font-bold ${t.color.replace('bg-', 'text-')} mb-1`}>{t.name}</div>
+                                <div className="text-2xl md:text-3xl font-black text-gray-800">{t.score} <span className="text-sm text-gray-400">分</span></div>
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* Task Modal */}
+                    {activeTask && (
+                        <div className="fixed inset-0 modal-backdrop flex items-center justify-center p-4 z-50">
+                            <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden animate-[bounce_0.5s_ease-out]">
+                                <div className={`${activeTask.teamColor} p-6 text-center`}>
+                                    <h2 className="text-3xl font-black text-white">{activeTask.teamName} 的任務</h2>
+                                </div>
+                                
+                                <div className="p-8 text-center">
+                                    <div className="inline-block px-4 py-2 bg-gray-100 rounded-full text-gray-600 font-bold mb-4 text-xl">
+                                        {activeTask.label}
+                                    </div>
+                                    
+                                    <div className="text-3xl md:text-4xl font-bold text-gray-800 mb-8 leading-relaxed">
+                                        {activeTask.task}
+                                    </div>
+
+                                    {activeTask.type === 'start' || activeTask.type === 'rest' ? (
+                                        <button 
+                                            onClick={() => completeTask(0)}
+                                            className="w-full bg-gray-500 hover:bg-gray-600 text-white text-2xl font-bold py-4 rounded-xl"
+                                        >
+                                            確認 (休息)
+                                        </button>
+                                    ) : (
+                                        <div>
+                                            <p className="text-gray-500 mb-4 text-lg">老師請評分互動表現：</p>
+                                            <div className="grid grid-cols-3 gap-4">
+                                                <button onClick={() => completeTask(1)} className="bg-yellow-100 hover:bg-yellow-200 text-yellow-700 py-4 rounded-xl font-bold text-xl border-b-4 border-yellow-300">
+                                                    👍 1分
+                                                    <div className="text-sm font-normal mt-1">還不錯</div>
+                                                </button>
+                                                <button onClick={() => completeTask(2)} className="bg-orange-100 hover:bg-orange-200 text-orange-700 py-4 rounded-xl font-bold text-xl border-b-4 border-orange-300">
+                                                    👏 2分
+                                                    <div className="text-sm font-normal mt-1">很有活力</div>
+                                                </button>
+                                                <button onClick={() => completeTask(3)} className="bg-red-100 hover:bg-red-200 text-red-700 py-4 rounded-xl font-bold text-xl border-b-4 border-red-300">
+                                                    🔥 3分
+                                                    <div className="text-sm font-normal mt-1">超級棒！</div>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
